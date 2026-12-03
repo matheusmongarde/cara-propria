@@ -4,7 +4,7 @@
 // Sem dependências. Lê CSS, HTML e componentes e aponta o que denuncia cara de IA.
 // Sai com código 1 se encontrar ERRO.
 
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, lstatSync, statSync } from "node:fs";
 import { join, relative, extname } from "node:path";
 
 const raiz = process.argv[2] || ".";
@@ -14,17 +14,24 @@ const PULAR = new Set(["node_modules", ".git", ".next", "dist", "build", "out", 
 const EXTS = new Set([".css", ".scss", ".sass", ".less", ".html", ".htm", ".jsx", ".tsx", ".js", ".ts", ".vue", ".svelte", ".astro", ".mdx"]);
 const MAX_BYTES = 600_000;
 
-function* arquivos(dir) {
-  try { if (statSync(dir).isFile()) { yield dir; return; } } catch { return; }
+function* arquivos(entrada) {
+  // O alvo pedido pelo usuário é seguido uma vez (pode ser um link para a pasta
+  // do projeto). Dentro da árvore, symlink é ignorado: seguir link faz a
+  // varredura ler arquivos fora do projeto (e entrar em laço quando o link
+  // aponta para um diretório acima), vazando trechos de fora no relatório.
+  let st;
+  try { st = statSync(entrada); } catch { return; }
+  if (st.isFile()) { yield entrada; return; }
   let itens;
-  try { itens = readdirSync(dir); } catch { return; }
+  try { itens = readdirSync(entrada); } catch { return; }
   for (const nome of itens) {
     if (PULAR.has(nome) || nome.startsWith(".")) continue;
-    const caminho = join(dir, nome);
-    let st;
-    try { st = statSync(caminho); } catch { continue; }
-    if (st.isDirectory()) yield* arquivos(caminho);
-    else if (EXTS.has(extname(nome).toLowerCase()) && st.size <= MAX_BYTES && !/\.min\.|\.d\.ts$|\.test\.|\.spec\./.test(nome)) yield caminho;
+    const caminho = join(entrada, nome);
+    let info;
+    try { info = lstatSync(caminho); } catch { continue; }
+    if (info.isSymbolicLink()) continue;
+    if (info.isDirectory()) yield* arquivos(caminho);
+    else if (EXTS.has(extname(nome).toLowerCase()) && info.size <= MAX_BYTES && !/\.min\.|\.d\.ts$|\.test\.|\.spec\./.test(nome)) yield caminho;
   }
 }
 
