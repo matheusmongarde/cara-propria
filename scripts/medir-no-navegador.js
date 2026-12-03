@@ -23,11 +23,37 @@
   };
 
   // cor
-  const rgba = (s) => {
-    const m = s.match(/rgba?\(([^)]+)\)/);
-    if (!m) return null;
-    const p = m[1].split(/[\s,\/]+/).filter(Boolean).map(Number);
-    return { r: p[0], g: p[1], b: p[2], a: p[3] === undefined ? 1 : p[3] };
+  // rgb()/rgba() saem direto do texto. Qualquer outra notação que o Chrome
+  // serializa — oklch(), oklab(), color(srgb …), color-mix() — é pintada num
+  // canvas 1×1 e lida de volta em sRGB. Sem isso, essas cores não casavam com
+  // o regex e o laço pulava o texto em silêncio.
+  const lona = document.createElement("canvas");
+  lona.width = lona.height = 1;
+  const pincel = lona.getContext("2d", { willReadFrequently: true });
+  const SENTINELA = "#010203";
+  const cacheCor = new Map();
+  const cor = (s) => {
+    if (!s) return null;
+    const m = s.match(/rgba?\(([^)]+)\)/i);
+    if (m) {
+      const p = m[1].split(/[\s,\/]+/).filter(Boolean).map(Number);
+      return { r: p[0], g: p[1], b: p[2], a: p[3] === undefined ? 1 : p[3] };
+    }
+    if (!pincel) return null;
+    if (cacheCor.has(s)) return cacheCor.get(s);
+    pincel.fillStyle = SENTINELA;
+    const sentinela = pincel.fillStyle;
+    pincel.fillStyle = s; // notação não suportada deixa a sentinela no lugar
+    let valor = null;
+    if (pincel.fillStyle !== sentinela) {
+      pincel.clearRect(0, 0, 1, 1);
+      pincel.fillRect(0, 0, 1, 1);
+      const [r, g, b, a] = pincel.getImageData(0, 0, 1, 1).data;
+      pincel.clearRect(0, 0, 1, 1);
+      valor = { r, g, b, a: a / 255 };
+    }
+    cacheCor.set(s, valor);
+    return valor;
   };
   const lum = ({ r, g, b }) => {
     const f = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
@@ -45,10 +71,12 @@
     for (let n = el; n; n = n.parentElement) {
       const cs = getComputedStyle(n);
       if (cs.backgroundImage && cs.backgroundImage !== "none" && !/repeating-linear-gradient/.test(cs.backgroundImage)) imagem = true;
-      const c = rgba(cs.backgroundColor);
-      if (c && c.a > 0) { camadas.push(c); if (c.a >= 1) break; }
+      const bruto = cs.backgroundColor;
+      const c = cor(bruto);
+      if (!c) { if (bruto && !/^rgba?\(0, 0, 0, 0\)$/.test(bruto) && bruto !== "transparent") imagem = true; }
+      else if (c.a > 0) { camadas.push(c); if (c.a >= 1) break; }
     }
-    let base = rgba(getComputedStyle(document.body).backgroundColor) || { r: 255, g: 255, b: 255, a: 1 };
+    let base = cor(getComputedStyle(document.body).backgroundColor) || { r: 255, g: 255, b: 255, a: 1 };
     if (base.a < 1) base = mistura(base, { r: 255, g: 255, b: 255, a: 1 });
     for (let i = camadas.length - 1; i >= 0; i--) base = mistura(camadas[i], base);
     return { cor: base, imagem };
@@ -72,6 +100,7 @@
   const textoPequeno = [];
   const contrasteRuim = [];
   const sobreImagem = [];
+  const coresNaoLidas = [];
   const familias = new Map();
   const vistosTexto = new Set();
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
@@ -90,8 +119,8 @@
 
     if (tam < 12 || (tam < 15 && !rotulo && txt.length > 40)) textoPequeno.push({ onde: seletor(el), tamanho: tam });
 
-    const fg = rgba(cs.color);
-    if (!fg) continue;
+    const fg = cor(cs.color);
+    if (!fg) { if (coresNaoLidas.length < 8) coresNaoLidas.push({ onde: seletor(el), cor: cs.color }); continue; }
     const { cor: bg, imagem } = fundoDe(el);
     const grande = tam >= 24 || (tam >= 18.66 && peso >= 700);
     const minimo = grande ? 3 : 4.5;
@@ -120,9 +149,12 @@
   }
 
   // 5. emoji como ícone
+  // Exige Emoji_Presentation ou o seletor FE0F: ©, ® e ™ são
+  // Extended_Pictographic, mas não são emoji por si — só o glifo.
+  const EMOJI = /\p{Emoji_Presentation}|\p{Extended_Pictographic}\uFE0F/u;
   const emojiIcone = [];
   for (const el of document.querySelectorAll("button, a, h1, h2, h3, h4, nav li, [role=menuitem], [role=tab]")) {
-    if (/\p{Extended_Pictographic}/u.test(el.textContent) && visivel(el)) emojiIcone.push(seletor(el));
+    if (EMOJI.test(el.textContent) && visivel(el)) emojiIcone.push(seletor(el));
   }
 
   // 6. blocos cheios na cor de ação
@@ -152,6 +184,7 @@
     textoPequeno: limite(textoPequeno),
     contrasteRuim: limite(contrasteRuim),
     textoSobreImagem_conferirNoOlho: sobreImagem,
+    corNaoMedida: limite(coresNaoLidas),
     alvoDeToquePequeno: celular ? limite(alvoPequeno) : `${alvoPequeno.length} (só conta no celular; rode a 360/390px)`,
     imagemSemDimensao: limite(imgSemDimensao),
     imagemSemAlt: limite(imgSemAlt),
@@ -166,6 +199,7 @@
     resultado.rolagemHorizontal && "rolagem horizontal",
     textoPequeno.length && `${textoPequeno.length} texto(s) pequeno(s)`,
     contrasteRuim.length && `${contrasteRuim.length} contraste(s) abaixo do mínimo`,
+    coresNaoLidas.length && `${coresNaoLidas.length} cor(es) não medida(s) — confira no olho`,
     celular && alvoPequeno.length && `${alvoPequeno.length} alvo(s) de toque < 44px`,
     imgSemDimensao.length && `${imgSemDimensao.length} imagem(ns) sem dimensão`,
     imgSemAlt.length && `${imgSemAlt.length} imagem(ns) sem alt`,
