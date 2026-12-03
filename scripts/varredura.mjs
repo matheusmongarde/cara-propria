@@ -7,8 +7,39 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, extname } from "node:path";
 
-const raiz = process.argv[2] || ".";
-const comoJson = process.argv.includes("--json");
+const USO = `cara-propria · varredura estática
+
+Uso:
+  node scripts/varredura.mjs <pasta-do-projeto> [--json]
+
+  --json   saída em JSON (para outro agente ler)
+  --help   esta ajuda
+
+Códigos de saída:
+  0  nenhum ERRO
+  1  encontrou ERRO
+  2  caminho inválido, opção desconhecida ou nenhum arquivo lido`;
+
+const args = process.argv.slice(2);
+const comoJson = args.includes("--json");
+const querAjuda = args.includes("--help") || args.includes("-h");
+const desconhecido = args.find((a) => a.startsWith("-") && !["--json", "--help", "-h"].includes(a));
+const raiz = args.find((a) => !a.startsWith("-")) || ".";
+
+if (querAjuda) {
+  console.log(USO);
+  process.exit(0);
+}
+if (desconhecido) {
+  console.error(`cara-propria · opção desconhecida: ${desconhecido}\n\n${USO}`);
+  process.exit(2);
+}
+try {
+  statSync(raiz);
+} catch {
+  console.error(`cara-propria · caminho não encontrado: ${raiz}\nNada foi lido. Confira o caminho — varredura que não lê nada não é varredura limpa.`);
+  process.exit(2);
+}
 
 const PULAR = new Set(["node_modules", ".git", ".next", "dist", "build", "out", ".output", ".svelte-kit", ".vercel", ".netlify", "coverage", ".turbo", ".cache", "vendor", "server-dist"]);
 const EXTS = new Set([".css", ".scss", ".sass", ".less", ".html", ".htm", ".jsx", ".tsx", ".js", ".ts", ".vue", ".svelte", ".astro", ".mdx"]);
@@ -175,6 +206,13 @@ if (totalDark > 40) marcar("AVISO", `dark: espalhado (${totalDark}×)`, raiz, 0,
 
 const erros = achados.filter((a) => a.nivel === "ERRO");
 const avisos = achados.filter((a) => a.nivel === "AVISO");
+
+if (!vistos) {
+  const msg = `nenhum arquivo para varrer em ${raiz} (o script lê ${[...EXTS].join(" ")})`;
+  if (comoJson) console.log(JSON.stringify({ arquivos: 0, erros: 0, avisos: 0, achados: [], erro: msg }, null, 2));
+  else console.error(`cara-propria · ${msg}\nNada foi medido — isso não é varredura limpa.`);
+  process.exit(2);
+}
 
 if (comoJson) {
   console.log(JSON.stringify({ arquivos: vistos, erros: erros.length, avisos: avisos.length, achados }, null, 2));

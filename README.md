@@ -173,8 +173,10 @@ da base de 8, `transition: all`, `z-index: 9999`, `!important` demais, imagem
 sem `alt` ou dimensão, `div` clicável, grade de 3 cards iguais, cinza padrão do
 Tailwind, `dark:` espalhado, animação sem `prefers-reduced-motion`, famílias de
 fonte demais e frases de IA ("eleve seu negócio", "solução completa", "saiba
-mais", "unlock", "seamless"...). Sai com código 1 se houver ERRO, então dá para
-pôr no CI.
+mais", "unlock", "seamless"...). Sai com código 1 se houver ERRO e 2 se o
+caminho não existir ou nada for lido — caminho errado não passa por varredura
+limpa —, então dá para pôr no CI. Os testes do próprio script rodam com
+`node --test` na raiz do repo (sem dependências).
 
 **Medição no navegador** (tela renderizada): cole
 [`scripts/medir-no-navegador.js`](scripts/medir-no-navegador.js) no console, ou
@@ -205,7 +207,7 @@ fato renderizam, quantos blocos usam a cor de ação (o certo é 1), quantidade 
 | [`modelos/DESIGN.md`](modelos/DESIGN.md) | o modelo de DESIGN.md para o seu projeto |
 | [`modelos/tokens.css`](modelos/tokens.css) | tokens prontos: claro, escuro, reduced-motion, Tailwind 4 |
 | [`modelos/composicao.md`](modelos/composicao.md) | ficha + mundo + capítulos + costuras |
-| [`scripts/`](scripts) | `varredura.mjs`, `medir-no-navegador.js` |
+| [`scripts/`](scripts) | `varredura.mjs`, `medir-no-navegador.js`, `varredura.test.mjs` |
 
 ### Junto com as outras
 
@@ -256,8 +258,8 @@ project, so every future agent follows the same system.
 Ships with two zero-dependency scripts:
 
 - a static scanner for code smells (purple gradients, loose hex values, emoji
-  icons, off-scale sizes, AI copy clichés…). It exits 1 on errors, so it works
-  in CI.
+  icons, off-scale sizes, AI copy clichés…). It exits 1 on errors and 2 when the
+  path is missing or nothing was read, so a typo can't pass as a clean run in CI.
 - an in-browser probe for overflow, contrast, touch targets, font families and
   action-color blocks.
 
